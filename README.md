@@ -21,7 +21,7 @@ Search a private photo library with descriptions such as “a sunset on the beac
 - The browser app is protected by Cloudflare Access; do not remove the JWT checks from the Worker.
 - Only JPG, PNG and WebP images up to 5 MB are accepted.
 - The demo currently has no delete/export UI. Do not upload sensitive images until you have reviewed your Cloudflare account's data and retention settings.
-- Workers AI free quota is finite; requests can stop when quota is exhausted. This project does not enable paid billing.
+- Cloudflare Workers AI includes 10,000 Neurons/day at no charge; the allowance resets daily at 00:00 UTC. Requests fail when the free allowance is exhausted. Do not upgrade to Workers Paid or add a payment method for this project.
 
 ## Quality checks
 The PhotoMind checks workflow validates the Worker JavaScript and Wrangler configuration on every push and pull request.
