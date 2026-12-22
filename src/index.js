@@ -11,31 +11,13 @@ function b64(bytes) {
   for (let i = 0; i < bytes.length; i += chunk) binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
   return btoa(binary);
 }
-async function authorized(request, env) {
-  const token = request.headers.get("Cf-Access-Jwt-Assertion");
-  if (!token || !env.ACCESS_TEAM_DOMAIN || !env.ACCESS_AUD) return false;
-  const [head, body, sig] = token.split(".");
-  if (!head || !body || !sig) return false;
-  try {
-    const decode = value => {
-      const normalized = value.replace(/-/g, "+").replace(/_/g, "/");
-      return atob(normalized + "=".repeat((4 - normalized.length % 4) % 4));
-    };
-    const header = JSON.parse(decode(head));
-    const claims = JSON.parse(decode(body));
-    const issuer = env.ACCESS_TEAM_DOMAIN.replace(/\/$/, "");
-    const audiences = Array.isArray(claims.aud) ? claims.aud : [claims.aud];
-    if (header.alg !== "RS256" || claims.iss !== issuer ||
-        !audiences.includes(env.ACCESS_AUD) || claims.exp * 1000 < Date.now() ||
-        (claims.nbf && claims.nbf * 1000 > Date.now())) return false;
-    const jwks = await fetch(issuer + "/cdn-cgi/access/certs").then(r => r.json());
-    const jwk = jwks.keys.find(k => k.kid === header.kid);
-    if (!jwk) return false;
-    const key = await crypto.subtle.importKey("jwk", jwk, { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" }, false, ["verify"]);
-    const data = new TextEncoder().encode(head + "." + body);
-    const signature = Uint8Array.from(atob(sig.replace(/-/g, "+").replace(/_/g, "/")), c => c.charCodeAt(0));
-    return crypto.subtle.verify("RSASSA-PKCS1-v1_5", key, signature, data);
-  } catch { return false; }
+function authorized(request, env) {
+  const expected = env.APP_PASSWORD;
+  const supplied = request.headers.get("X-App-Password") || "";
+  if (!expected || !supplied || supplied.length !== expected.length) return false;
+  let diff = 0;
+  for (let i = 0; i < expected.length; i++) diff |= expected.charCodeAt(i) ^ supplied.charCodeAt(i);
+  return diff === 0;
 }
 async function embedImage(env, dataUri) {
   const result = await env.AI.run(MODEL, { messages: [[{ role: "user", content: [{ type: "image_url", image_url: { url: dataUri } }] }]] });
