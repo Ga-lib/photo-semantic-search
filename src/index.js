@@ -17,10 +17,17 @@ async function authorized(request, env) {
   const [head, body, sig] = token.split(".");
   if (!head || !body || !sig) return false;
   try {
-    const header = JSON.parse(atob(head.replace(/-/g, "+").replace(/_/g, "/")));
-    const claims = JSON.parse(atob(body.replace(/-/g, "+").replace(/_/g, "/")));
+    const decode = value => {
+      const normalized = value.replace(/-/g, "+").replace(/_/g, "/");
+      return atob(normalized + "=".repeat((4 - normalized.length % 4) % 4));
+    };
+    const header = JSON.parse(decode(head));
+    const claims = JSON.parse(decode(body));
     const issuer = env.ACCESS_TEAM_DOMAIN.replace(/\/$/, "");
-    if (claims.iss !== issuer || !(claims.aud || []).includes(env.ACCESS_AUD) || claims.exp * 1000 < Date.now()) return false;
+    const audiences = Array.isArray(claims.aud) ? claims.aud : [claims.aud];
+    if (header.alg !== "RS256" || claims.iss !== issuer ||
+        !audiences.includes(env.ACCESS_AUD) || claims.exp * 1000 < Date.now() ||
+        (claims.nbf && claims.nbf * 1000 > Date.now())) return false;
     const jwks = await fetch(issuer + "/cdn-cgi/access/certs").then(r => r.json());
     const jwk = jwks.keys.find(k => k.kid === header.kid);
     if (!jwk) return false;
@@ -55,16 +62,25 @@ export default {
         const bytes = new Uint8Array(await file.arrayBuffer());
         const id = crypto.randomUUID();
         const key = "photos/" + id;
+        if (!env.AI || !env.PHOTOS || !env.VECTORS) return json({ error: "Cloudflare AI, R2, or Vectorize binding is missing." }, 503);
         const vector = await embedImage(env, "data:" + file.type + ";base64," + b64(bytes));
+        if (!Array.isArray(vector) || vector.length !== 768) throw new Error("Embedding model returned an unexpected vector.");
         await env.PHOTOS.put(key, bytes, { httpMetadata: { contentType: file.type } });
-        await env.VECTORS.upsert([{ id, values: vector, metadata: { key, name: file.name.slice(0, 180), type: file.type, uploadedAt: new Date().toISOString() } }]);
+        try {
+          await env.VECTORS.upsert([{ id, values: vector, metadata: { key, name: file.name.slice(0, 180), type: file.type, uploadedAt: new Date().toISOString() } }]);
+        } catch (error) {
+          await env.PHOTOS.delete(key);
+          throw error;
+        }
         return json({ id, name: file.name, message: "Photo indexed successfully." }, 201);
       }
       if (url.pathname === "/api/search" && request.method === "POST") {
         const body = await request.json();
         const query = String(body.query || "").trim();
         if (!query || query.length > 500) return json({ error: "Enter a search description (1–500 characters)." }, 400);
+        if (!env.AI || !env.VECTORS) return json({ error: "Cloudflare AI or Vectorize binding is missing." }, 503);
         const vector = await embedText(env, query);
+        if (!Array.isArray(vector) || vector.length !== 768) throw new Error("Embedding model returned an unexpected vector.");
         const result = await env.VECTORS.query(vector, { topK: Math.min(Math.max(Number(body.limit) || 12, 1), 30), returnMetadata: "all" });
         return json({ results: (result.matches || []).map(m => ({ id: m.id, score: m.score, name: m.metadata?.name || "Photo" })) });
       }
