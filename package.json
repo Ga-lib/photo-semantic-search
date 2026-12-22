@@ -1,0 +1,6 @@
+{
+  "name": "photomind",
+  "private": true,
+  "scripts": { "dev": "wrangler dev", "deploy": "wrangler deploy", "test": "vitest run" },
+  "devDependencies": { "wrangler": "^4.0.0", "vitest": "^3.0.0" }
+}
