@@ -13,4 +13,4 @@ jobs:
         with:
           node-version: 22
       - run: node --check src/index.js
-      - run: node -e "JSON.parse(require('fs').readFileSync('wrangler.jsonc','utf8').replace(/\/\/.*$/gm,''))"
+      - run: node -e "JSON.parse(require('fs').readFileSync('wrangler.jsonc','utf8'))"
