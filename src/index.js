@@ -1,6 +1,6 @@
 const MODEL = "@cf/google/embeddinggemma-2";
 const MAX_BYTES = 5 * 1024 * 1024;
-const cors = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Methods": "GET,POST,OPTIONS", "Access-Control-Allow-Headers": "Content-Type,Cf-Access-Jwt-Assertion" };
+const cors = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Methods": "GET,POST,OPTIONS", "Access-Control-Allow-Headers": "Content-Type,X-App-Password" };
 
 function json(data, status = 200) {
   return new Response(JSON.stringify(data), { status, headers: { "Content-Type": "application/json", ...cors } });
@@ -33,7 +33,7 @@ export default {
     const url = new URL(request.url);
     if (url.pathname === "/health") return json({ status: "ok", service: "photomind" });
     if (url.pathname.startsWith("/api/") || url.pathname.startsWith("/image/")) {
-      if (!(await authorized(request, env))) return json({ error: "Sign in through the configured Cloudflare Access application." }, 401);
+      if (!(await authorized(request, env))) return json({ error: "Enter the private app password to continue." }, 401);
     }
     try {
       if (url.pathname === "/api/upload" && request.method === "POST") {
