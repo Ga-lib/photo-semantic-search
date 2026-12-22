@@ -1,0 +1,10 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "photomind-api",
+  "main": "src/index.js",
+  "compatibility_date": "2026-12-23",
+  "assets": { "directory": "./public", "binding": "ASSETS", "run_worker_first": ["/api/*", "/image/*", "/health"] },
+  "ai": { "binding": "AI" },
+  "r2_buckets": [{ "binding": "PHOTOS", "bucket_name": "photomind-images" }],
+  "vectorize": [{ "binding": "VECTORS", "index_name": "photomind-vectors" }]
+}
