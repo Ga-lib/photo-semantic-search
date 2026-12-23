@@ -1,0 +1,62 @@
+:root {
+  color-scheme: light;
+  --bg: #f4f5f2; --ink: #1b211e; --soft: #5a645f; --line: #c4cac5; --brand: #1d3b2f; --brand-dark: #0f261d;
+  --field: #fff; --empty: #e2e6e1; --error: #a32c17; --focus: #c98f00;
+  font: 16px/1.5 system-ui, sans-serif;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; min-height: 100dvh; background: var(--bg); color: var(--ink); }
+body.dropping { outline: 4px dashed var(--brand); outline-offset: -12px; }
+h1, h2, p { margin: 0; }
+h1 { display: flex; align-items: center; gap: 10px; font-size: 1.125rem; letter-spacing: -.01em; }
+h2 { font-size: 1.125rem; }
+:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+.hidden-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+
+input, button { font: inherit; min-height: 44px; border-radius: 6px; padding: 8px 14px; }
+input { border: 1px solid var(--line); background: var(--field); color: var(--ink); width: 100%; min-width: 0; }
+button { border: 1px solid var(--brand); background: var(--brand); color: #fff; font-weight: 600; cursor: pointer; white-space: nowrap; }
+button:hover { background: var(--brand-dark); }
+button:disabled { opacity: .5; cursor: default; }
+button.quiet { background: none; color: var(--ink); border-color: var(--line); font-weight: 500; }
+button.quiet:hover { border-color: var(--ink); }
+button.danger { background: none; color: var(--error); border-color: var(--error); }
+button.danger:hover { background: var(--error); color: #fff; }
+button.link { border: 0; background: none; color: var(--brand); text-decoration: underline; padding: 8px 0; font-weight: 500; }
+.row { display: flex; gap: 8px; }
+.status { color: var(--soft); min-height: 1.5em; }
+.status.error { color: var(--error); }
+
+.gate { width: min(100%, 460px); margin: auto; padding: 18dvh 20px 40px; display: grid; gap: 16px; }
+.gate h1 { font-size: 2.5rem; letter-spacing: -.035em; line-height: 1.1; }
+.gate > p { font-size: 1.125rem; color: var(--soft); }
+.gate form { display: grid; gap: 6px; margin-top: 12px; }
+
+header { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: 12px 24px; padding: 12px 20px; background: var(--bg); border-bottom: 1px solid var(--line); }
+#search { flex: 1; display: flex; gap: 8px; max-width: 640px; margin: 0 auto; }
+#library > main { padding: 20px; }
+.caption { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 18px; min-height: 44px; margin-bottom: 10px; }
+
+.grid { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 6px; }
+.tile { display: block; width: 100%; padding: 0; border: 0; border-radius: 3px; overflow: hidden; background: var(--empty); aspect-ratio: 1; }
+.tile:hover { background: var(--empty); }
+.tile img { width: 100%; height: 100%; object-fit: cover; display: block; transition: scale .25s ease-out; }
+.tile:hover img { scale: 1.03; }
+.empty { display: grid; justify-items: start; gap: 16px; padding: 8dvh 0; max-width: 40ch; font-size: 1.125rem; }
+.more { display: block; margin: 20px auto 0; }
+
+dialog { border: 0; padding: 0; border-radius: 6px; background: var(--bg); color: var(--ink); max-width: min(94vw, 1100px); max-height: 94dvh; overflow: auto; }
+dialog::backdrop { background: rgb(15 20 17 / .82); }
+dialog img { display: block; max-width: 100%; max-height: 76dvh; min-width: min(80vw, 320px); min-height: 160px; margin: auto; object-fit: contain; background: var(--empty); }
+.viewer-bar { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px 24px; padding: 14px 16px; }
+.viewer-bar h2 { font-size: 1rem; overflow-wrap: anywhere; }
+.viewer-bar p { color: var(--soft); font-size: .875rem; }
+
+@media (max-width: 760px) {
+  header { flex-wrap: wrap; justify-content: space-between; padding: 10px 14px; }
+  #search { order: 3; flex-basis: 100%; }
+  #library > main { padding: 14px; }
+  .grid { grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 3px; }
+}
+@media (prefers-reduced-motion: reduce) { .tile img { transition: none; } }

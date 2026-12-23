@@ -2,9 +2,15 @@
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "photomind-api",
   "main": "src/index.js",
-  "compatibility_date": "2026-12-23",
-  "assets": { "directory": "./public", "binding": "ASSETS", "run_worker_first": ["/api/*", "/image/*", "/health"] },
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "preview_urls": false,
+  "observability": { "enabled": true },
+  "assets": { "directory": "./public", "run_worker_first": ["/api/*", "/health"] },
   "ai": { "binding": "AI" },
-  "r2_buckets": [{ "binding": "PHOTOS", "bucket_name": "photomind-images" }],
-  "vectorize": [{ "binding": "VECTORS", "index_name": "photomind-vectors" }]
+  // KV is part of the free Workers plan. R2 would need a payment method.
+  // These IDs belong to the original account. Replace the ID when you deploy to another one.
+  "kv_namespaces": [{ "binding": "PHOTOS", "id": "5937bcd57693408db89d9f461d937974" }],
+  "vectorize": [{ "binding": "VECTORS", "index_name": "photomind-vectors" }],
+  "ratelimits": [{ "name": "LIMITER", "namespace_id": "4101", "simple": { "limit": 300, "period": 60 } }]
 }

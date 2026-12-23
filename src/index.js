@@ -1,81 +1,214 @@
+/** PhotoMind API: private photo storage in KV and search by meaning with Vectorize. */
+
 const MODEL = "@cf/google/embeddinggemma-2";
-const MAX_BYTES = 5 * 1024 * 1024;
-const cors = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Methods": "GET,POST,OPTIONS", "Access-Control-Allow-Headers": "Content-Type,X-App-Password" };
+const DIMENSIONS = 768;
+const MAX_PHOTO_BYTES = 5 * 1024 * 1024;
+const MAX_PREVIEW_BYTES = 400 * 1024;
+const MIN_PASSWORD_LENGTH = 12;
+const PAGE_SIZE = 24;
+const MAX_RESULTS = 48;
+const NEWEST = 9999999999999;
+const PHOTO_ID = /^\d{13}-[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+
+/** An error whose message is safe to show to the user. */
+class ApiError extends Error {
+  constructor(status, message) {
+    super(message);
+    this.status = status;
+  }
+}
 
 function json(data, status = 200) {
-  return new Response(JSON.stringify(data), { status, headers: { "Content-Type": "application/json", ...cors } });
+  return Response.json(data, {
+    status,
+    headers: { "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" },
+  });
 }
-function b64(bytes) {
+
+const digest = (text) => crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+
+async function samePassword(supplied, expected) {
+  // Hashing first makes both sides the same length, so timing reveals nothing.
+  const [a, b] = (await Promise.all([digest(supplied), digest(expected)])).map((hash) => new Uint8Array(hash));
+  return a.reduce((difference, byte, i) => difference | (byte ^ b[i]), 0) === 0;
+}
+
+async function authorize(request, env) {
+  if (env.LIMITER) {
+    const key = request.headers.get("CF-Connecting-IP") || "unknown";
+    if (!(await env.LIMITER.limit({ key })).success) throw new ApiError(429, "Too many requests. Wait a minute.");
+  }
+  const expected = env.APP_PASSWORD || "";
+  if (!expected) throw new ApiError(503, "APP_PASSWORD is not configured on the server.");
+  if (expected.length < MIN_PASSWORD_LENGTH) {
+    throw new ApiError(503, `APP_PASSWORD must have at least ${MIN_PASSWORD_LENGTH} characters.`);
+  }
+  if (!(await samePassword(request.headers.get("X-App-Password") || "", expected))) {
+    throw new ApiError(401, "Wrong app password.");
+  }
+}
+
+/** Detect the type from the first bytes, because the browser's label can be wrong. */
+function imageType(bytes) {
+  const startsWith = (...signature) => signature.every((value, i) => bytes[i] === value);
+  if (startsWith(0xff, 0xd8, 0xff)) return "image/jpeg";
+  if (startsWith(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a)) return "image/png";
+  const text = (from, to) => String.fromCharCode(...bytes.subarray(from, to));
+  if (text(0, 4) === "RIFF" && text(8, 12) === "WEBP") return "image/webp";
+  return null;
+}
+
+async function readImage(form, field, maxBytes) {
+  const file = form.get(field);
+  if (!file || typeof file === "string") throw new ApiError(400, "Choose an image.");
+  if (file.size > maxBytes) throw new ApiError(413, "The image is too large.");
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  const type = imageType(bytes);
+  if (!type) throw new ApiError(415, "Use a JPG, PNG or WebP image.");
+  return { bytes, type };
+}
+
+function toBase64(bytes) {
+  if (bytes.toBase64) return bytes.toBase64();
   let binary = "";
-  const chunk = 0x8000;
-  for (let i = 0; i < bytes.length; i += chunk) binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
+  for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
   return btoa(binary);
 }
-function authorized(request, env) {
-  const expected = env.APP_PASSWORD;
-  const supplied = request.headers.get("X-App-Password") || "";
-  if (!expected || !supplied || supplied.length !== expected.length) return false;
-  let diff = 0;
-  for (let i = 0; i < expected.length; i++) diff |= expected.charCodeAt(i) ^ supplied.charCodeAt(i);
-  return diff === 0;
+
+async function embed(env, input) {
+  let result;
+  try {
+    result = await env.AI.run(MODEL, input);
+  } catch (error) {
+    console.error("Embedding failed", error);
+    throw new ApiError(503, "Image search is not available. The free daily AI allowance may be used up.");
+  }
+  const vector = result?.data?.[0]?.embedding;
+  if (!Array.isArray(vector) || vector.length !== DIMENSIONS) {
+    throw new ApiError(502, "The search model returned an unexpected answer.");
+  }
+  return vector;
 }
-async function embedImage(env, dataUri) {
-  const result = await env.AI.run(MODEL, { messages: [[{ role: "user", content: [{ type: "image_url", image_url: { url: dataUri } }] }]] });
-  return result.data[0].embedding;
+
+const embedImage = (env, { bytes, type }) => embed(env, {
+  messages: [[{
+    role: "user",
+    content: [{ type: "image_url", image_url: { url: `data:${type};base64,${toBase64(bytes)}` } }],
+  }]],
+});
+
+const embedQuery = (env, query) => embed(env, { input: `task: search result | query: ${query}` });
+
+const deleteFiles = (env, id) => Promise.all([env.PHOTOS.delete(`photo/${id}`), env.PHOTOS.delete(`thumb/${id}`)]);
+
+async function uploadPhoto(request, env) {
+  if (Number(request.headers.get("Content-Length")) > MAX_PHOTO_BYTES + MAX_PREVIEW_BYTES + 10_000) {
+    throw new ApiError(413, "The image is too large.");
+  }
+  let form;
+  try {
+    form = await request.formData();
+  } catch {
+    throw new ApiError(400, "The upload could not be read.");
+  }
+  const photo = await readImage(form, "photo", MAX_PHOTO_BYTES);
+  // A small preview is enough for the model and keeps the work inside the free CPU limit.
+  const preview = await readImage(form, "preview", MAX_PREVIEW_BYTES);
+  const name = String(form.get("name") || "").replace(/[\x00-\x1f\x7f]/g, "").trim().slice(0, 120) || "Photo";
+  const vector = await embedImage(env, preview);
+
+  // KV lists keys in order, so counting down puts the newest photo first.
+  const now = Date.now();
+  const id = `${String(NEWEST - now).padStart(13, "0")}-${crypto.randomUUID()}`;
+  const metadata = { name, uploadedAt: new Date(now).toISOString() };
+  try {
+    await env.PHOTOS.put(`photo/${id}`, photo.bytes, { metadata: { type: photo.type } });
+    await env.PHOTOS.put(`thumb/${id}`, preview.bytes, { metadata: { ...metadata, type: preview.type } });
+    await env.VECTORS.upsert([{ id, values: vector, metadata }]);
+  } catch (error) {
+    console.error("Saving failed", error);
+    await deleteFiles(env, id).catch(() => {});
+    throw new ApiError(503, "The photo could not be saved. A free daily limit may be used up.");
+  }
+  return json({ id, ...metadata }, 201);
 }
-async function embedText(env, query) {
-  const result = await env.AI.run(MODEL, { messages: [[{ role: "user", content: "task: search result | query: " + query.slice(0, 500) }]] });
-  return result.data[0].embedding;
+
+async function listPhotos(url, env) {
+  const cursor = url.searchParams.get("cursor") || undefined;
+  const page = await env.PHOTOS.list({ prefix: "thumb/", limit: PAGE_SIZE, cursor });
+  return json({
+    photos: page.keys.map(({ name, metadata }) => ({
+      id: name.slice("thumb/".length), name: metadata?.name || "Photo", uploadedAt: metadata?.uploadedAt,
+    })),
+    cursor: page.list_complete ? null : page.cursor,
+  });
 }
+
+async function searchPhotos(request, env) {
+  const body = await request.json().catch(() => null);
+  const query = typeof body?.query === "string" ? body.query.trim() : "";
+  if (!query || query.length > 300) throw new ApiError(400, "Describe the photo in 1 to 300 characters.");
+  const limit = Math.min(Math.max(Math.trunc(Number(body.limit)) || 12, 1), MAX_RESULTS);
+  const vector = await embedQuery(env, query);
+  const { matches = [] } = await env.VECTORS.query(vector, { topK: limit, returnMetadata: "all" });
+  return json({
+    photos: matches.map(({ id, score, metadata }) => ({
+      id, score, name: metadata?.name || "Photo", uploadedAt: metadata?.uploadedAt,
+    })),
+  });
+}
+
+async function sendImage(env, key) {
+  const { value, metadata } = await env.PHOTOS.getWithMetadata(key, { type: "stream" });
+  if (!value) throw new ApiError(404, "Photo not found.");
+  return new Response(value, {
+    headers: {
+      "Content-Type": metadata?.type || "application/octet-stream",
+      "Cache-Control": "private, max-age=86400, immutable",
+      "Vary": "X-App-Password",
+      "X-Content-Type-Options": "nosniff",
+      "Content-Security-Policy": "default-src 'none'; sandbox",
+    },
+  });
+}
+
+async function deletePhoto(env, id) {
+  // Remove the vector first, so a half-finished delete never shows up in search.
+  await env.VECTORS.deleteByIds([id]);
+  await deleteFiles(env, id);
+  return json({ deleted: id });
+}
+
+async function route(request, env) {
+  const url = new URL(request.url);
+  const { method } = request;
+  const path = url.pathname;
+  if (path === "/health") {
+    return json({
+      status: "ok", service: "photomind", configured: (env.APP_PASSWORD || "").length >= MIN_PASSWORD_LENGTH,
+    });
+  }
+  await authorize(request, env);
+  if (path === "/api/photos" && method === "GET") return listPhotos(url, env);
+  if (path === "/api/photos" && method === "POST") return uploadPhoto(request, env);
+  if (path === "/api/search" && method === "POST") return searchPhotos(request, env);
+
+  const [, id, size] = path.match(/^\/api\/photos\/([^/]+)(?:\/(photo|thumb))?$/) || [];
+  if (id && PHOTO_ID.test(id)) {
+    if (size && method === "GET") return sendImage(env, `${size}/${id}`);
+    if (!size && method === "DELETE") return deletePhoto(env, id);
+  }
+  throw new ApiError(404, "Not found.");
+}
+
 export default {
   async fetch(request, env) {
-    if (request.method === "OPTIONS") return new Response(null, { headers: cors });
-    const url = new URL(request.url);
-    if (url.pathname === "/health") return json({ status: "ok", service: "photomind" });
-    if (url.pathname.startsWith("/api/") || url.pathname.startsWith("/image/")) {
-      if (!(await authorized(request, env))) return json({ error: "Enter the private app password to continue." }, 401);
-    }
     try {
-      if (url.pathname === "/api/upload" && request.method === "POST") {
-        const form = await request.formData();
-        const file = form.get("photo");
-        if (!file || typeof file.arrayBuffer !== "function") return json({ error: "Choose an image." }, 400);
-        if (!["image/jpeg", "image/png", "image/webp"].includes(file.type) || file.size > MAX_BYTES) return json({ error: "Use JPG, PNG, or WebP up to 5 MB." }, 400);
-        const bytes = new Uint8Array(await file.arrayBuffer());
-        const id = crypto.randomUUID();
-        const key = "photos/" + id;
-        if (!env.AI || !env.PHOTOS || !env.VECTORS) return json({ error: "Cloudflare AI, R2, or Vectorize binding is missing." }, 503);
-        const vector = await embedImage(env, "data:" + file.type + ";base64," + b64(bytes));
-        if (!Array.isArray(vector) || vector.length !== 768) throw new Error("Embedding model returned an unexpected vector.");
-        await env.PHOTOS.put(key, bytes, { httpMetadata: { contentType: file.type } });
-        try {
-          await env.VECTORS.upsert([{ id, values: vector, metadata: { key, name: file.name.slice(0, 180), type: file.type, uploadedAt: new Date().toISOString() } }]);
-        } catch (error) {
-          await env.PHOTOS.delete(key);
-          throw error;
-        }
-        return json({ id, name: file.name, message: "Photo indexed successfully." }, 201);
-      }
-      if (url.pathname === "/api/search" && request.method === "POST") {
-        const body = await request.json();
-        const query = String(body.query || "").trim();
-        if (!query || query.length > 500) return json({ error: "Enter a search description (1–500 characters)." }, 400);
-        if (!env.AI || !env.VECTORS) return json({ error: "Cloudflare AI or Vectorize binding is missing." }, 503);
-        const vector = await embedText(env, query);
-        if (!Array.isArray(vector) || vector.length !== 768) throw new Error("Embedding model returned an unexpected vector.");
-        const result = await env.VECTORS.query(vector, { topK: Math.min(Math.max(Number(body.limit) || 12, 1), 30), returnMetadata: "all" });
-        return json({ results: (result.matches || []).map(m => ({ id: m.id, score: m.score, name: m.metadata?.name || "Photo" })) });
-      }
-      if (url.pathname.startsWith("/image/") && request.method === "GET") {
-        const id = url.pathname.split("/").pop();
-        if (!/^[0-9a-f-]{36}$/i.test(id)) return json({ error: "Invalid photo id." }, 400);
-        const result = await env.PHOTOS.get("photos/" + id);
-        if (!result) return json({ error: "Photo not found." }, 404);
-        return new Response(result.body, { headers: { "Content-Type": result.httpMetadata?.contentType || "application/octet-stream", "Cache-Control": "private, max-age=300", ...cors } });
-      }
-      return json({ error: "Not found." }, 404);
+      return await route(request, env);
     } catch (error) {
-      return json({ error: error.message || "Request failed." }, 500);
+      if (error instanceof ApiError) return json({ error: error.message }, error.status);
+      console.error(error);
+      return json({ error: "Something went wrong. Try again." }, 500);
     }
-  }
+  },
 };
