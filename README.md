@@ -4,6 +4,8 @@
 
 A private photo library you search by describing the picture. No tags and no file names needed.
 
+**Live:** <https://photomind-api.xahangalib19.workers.dev> (private, needs the app password)
+
 ![PhotoMind showing a grid of sample pictures](docs/screenshot.png)
 
 The pictures above are generated samples.
