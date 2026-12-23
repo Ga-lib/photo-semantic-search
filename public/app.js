@@ -3,6 +3,7 @@ const PHOTO_EDGE = 2048;
 const PREVIEW_EDGE = 640;
 
 let password = '';
+let api = '/api'; // The demo uses /api/demo, which has its own sample photos.
 let cursor = null;
 let photos = new Map();
 let view = 0; // Goes up whenever the grid changes, so late answers are ignored.
@@ -31,12 +32,10 @@ function setStatus(text, isError = false, id = 'status') {
 
 /* Sign in */
 
-$('signin').addEventListener('submit', async (event) => {
-  event.preventDefault();
-  password = $('password').value;
+async function enter() {
   setStatus('Opening…', false, 'gate-status');
   try {
-    const page = await getJson('/api/photos');
+    const page = await getJson(`${api}/photos`);
     $('password').value = '';
     $('gate').hidden = true;
     $('library').hidden = false;
@@ -46,6 +45,27 @@ $('signin').addEventListener('submit', async (event) => {
     password = '';
     setStatus(error.message, true, 'gate-status');
   }
+}
+
+$('signin').addEventListener('submit', (event) => {
+  event.preventDefault();
+  password = $('password').value;
+  api = '/api';
+  enter();
+});
+
+$('try-demo').addEventListener('click', () => {
+  api = '/api/demo';
+  $('demo-bar').hidden = false;
+  $('add').hidden = $('delete').hidden = true;
+  $('signout').textContent = 'Leave demo';
+  enter();
+});
+
+$('demo-bar').addEventListener('click', ({ target }) => {
+  if (target.tagName !== 'BUTTON') return;
+  $('query').value = target.textContent;
+  $('search').requestSubmit();
 });
 
 $('signout').addEventListener('click', () => location.reload());
@@ -53,7 +73,7 @@ $('signout').addEventListener('click', () => location.reload());
 /* Grid */
 
 async function imageUrl(id, size) {
-  const response = await request(`/api/photos/${id}/${size}`);
+  const response = await request(`${api}/photos/${id}/${size}`);
   return URL.createObjectURL(await response.blob());
 }
 
@@ -115,7 +135,7 @@ function addPage(page) {
 
 async function openLibrary() {
   try {
-    showLibrary(await getJson('/api/photos'));
+    showLibrary(await getJson(`${api}/photos`));
     setStatus('');
   } catch (error) {
     setStatus(error.message, true);
@@ -128,7 +148,7 @@ $('more').addEventListener('click', async () => {
   const current = view;
   $('more').disabled = true;
   try {
-    const page = await getJson(`/api/photos?cursor=${encodeURIComponent(cursor)}`);
+    const page = await getJson(`${api}/photos?cursor=${encodeURIComponent(cursor)}`);
     if (current === view) addPage(page);
   } catch (error) {
     setStatus(error.message, true);
@@ -146,8 +166,8 @@ $('search').addEventListener('submit', async (event) => {
   const current = ++view;
   setStatus('Searching…');
   try {
-    const { photos: found } = await getJson('/api/search', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ query, limit: 24 }),
+    const { photos: found } = await getJson(`${api}/search`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ query, limit: api === '/api' ? 24 : 6 }),
     });
     if (current !== view) return;
     clearGrid();
@@ -192,7 +212,7 @@ async function uploadOne(file) {
   form.append('photo', photo, 'photo.jpg');
   form.append('preview', preview, 'preview.jpg');
   form.append('name', file.name);
-  return { ...(await getJson('/api/photos', { method: 'POST', body: form })), preview };
+  return { ...(await getJson(`${api}/photos`, { method: 'POST', body: form })), preview };
 }
 
 async function upload(files) {
@@ -276,7 +296,7 @@ $('delete').addEventListener('click', async () => {
   if (!photo || !confirm(`Delete “${photo.name}”? This cannot be undone.`)) return;
   $('delete').disabled = true;
   try {
-    await request(`/api/photos/${photo.id}`, { method: 'DELETE' });
+    await request(`${api}/photos/${photo.id}`, { method: 'DELETE' });
     photos.delete(photo.id);
     document.querySelector(`[data-id="${photo.id}"]`)?.closest('li').remove();
     $('empty').hidden = photos.size > 0 || !$('show-all').hidden;

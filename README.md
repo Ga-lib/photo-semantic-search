@@ -4,7 +4,7 @@
 
 A private photo library you search by describing the picture. No tags and no file names needed.
 
-**Live:** <https://photomind-api.xahangalib19.workers.dev> (private, needs the app password)
+**Live:** <https://photomind-api.xahangalib19.workers.dev> (press **Try the demo**, no password needed)
 
 ![PhotoMind showing a grid of sample pictures](docs/screenshot.png)
 
@@ -27,13 +27,22 @@ EmbeddingGemma 2 turns pictures and sentences into vectors in the same space. A 
 | `src/index.js` | The Worker API: upload, list, view, search, delete |
 | `public/` | Interface in plain HTML, CSS and JavaScript, with security headers in `_headers` |
 | `wrangler.jsonc` | Worker name and bindings |
+| `demo/` | Sample photos and the one-off Worker that loads them |
 
 ## Privacy and security
 
 - Every API call and image needs the app password. Without a password of at least 12 characters the API stays locked.
 - The browser redraws photos at up to 2048 px before upload. This removes location and camera data, and it means the original file is **not** kept. Keep your originals somewhere else.
 - File types are checked from the file content. Images are served privately and cannot run scripts.
-- Each address can make about 300 requests per minute.
+- Each address can make about 300 requests per minute. Demo searches are limited to about 60 per minute for all visitors together.
+
+## Demo library
+
+Visitors can search 24 sample photos without a password. The demo has its own KV namespace and its own vector index, and its routes can only read. It has no way to reach the private library.
+
+The samples in `demo/photos` were published on Unsplash under Creative Commons Zero (2014 to 2017) and come from the [cc0pictures](https://github.com/cslr/cc0pictures) archive. `demo/photos.json` lists each original file.
+
+To load them into another account, put that account's IDs in `demo/wrangler.jsonc`, run `npx wrangler deploy -c demo/wrangler.jsonc`, and open the printed address with `?batch=0`, `1`, `2` and `3`. Then remove the Worker with `npx wrangler delete -c demo/wrangler.jsonc`.
 
 ## Free limits
 
@@ -64,7 +73,7 @@ npx wrangler deploy
 npx wrangler secret put APP_PASSWORD
 ```
 
-To use another Cloudflare account, run `npx wrangler kv namespace create photomind-photos`, put the new ID in `wrangler.jsonc`, and create the index with `npx wrangler vectorize create photomind-vectors --dimensions=768 --metric=cosine`.
+To use another Cloudflare account, create a KV namespace for each of the two libraries with `npx wrangler kv namespace create`, put the new IDs in `wrangler.jsonc`, and create both indexes with `npx wrangler vectorize create <name> --dimensions=768 --metric=cosine`.
 
 `GET /health` shows `"configured": true` once the password is set.
 

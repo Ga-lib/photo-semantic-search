@@ -199,3 +199,43 @@ describe("search", () => {
     expect(await search({ query: "x" })).toMatchObject({ status: 500, body: { error: "Something went wrong. Try again." } });
   });
 });
+
+describe("demo", () => {
+  const open = (path, options = {}) => call(`/api/demo${path}`, { ...options, headers: { "X-App-Password": "" } });
+
+  beforeEach(async () => {
+    env.DEMO_PHOTOS = new FakeKV();
+    env.DEMO_VECTORS = { query: vi.fn(async () => ({ matches: [{ id: ID, score: 0.5, metadata: { name: "Lion" } }] })) };
+    for (const size of ["photo", "thumb"]) {
+      await env.DEMO_PHOTOS.put(`${size}/${ID}`, JPEG, { metadata: { name: "Lion", type: "image/jpeg" } });
+    }
+  });
+
+  it("shows only the sample photos, without a password", async () => {
+    const { body: secret } = await upload({ name: "private.jpg" });
+    expect((await open("/photos")).body.photos.map(({ name }) => name)).toEqual(["Lion"]);
+    expect((await open("/search", { method: "POST", body: '{"query":"cat"}' })).body.photos[0].name).toBe("Lion");
+    expect(env.VECTORS.query).not.toHaveBeenCalled();
+    expect((await open(`/photos/${ID}/photo`)).status).toBe(200);
+    expect((await open(`/photos/${secret.id}/photo`)).status).toBe(404);
+  });
+
+  it.each([
+    ["POST", "/photos"], ["DELETE", `/photos/${ID}`], ["DELETE", `/photos/${ID}/photo`], ["GET", "/../photos"],
+    ["GET", "/photos/..%2F..%2Fphotos/photo"], ["GET", "/search"],
+  ])("cannot change or escape the demo with %s %s", async (method, path) => {
+    expect([401, 404]).toContain((await open(path, { method })).status);
+    expect(env.DEMO_PHOTOS.items.size).toBe(2);
+  });
+
+  it("limits searches for all visitors together", async () => {
+    env.DEMO_LIMITER = { limit: vi.fn(async () => ({ success: false })) };
+    expect((await open("/search", { method: "POST", body: '{"query":"cat"}' })).status).toBe(429);
+    expect(env.AI.run).not.toHaveBeenCalled();
+  });
+
+  it("is off when it has no storage of its own", async () => {
+    delete env.DEMO_PHOTOS;
+    expect((await open("/photos")).status).toBe(404);
+  });
+});

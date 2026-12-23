@@ -1,0 +1,10 @@
+{
+  "$schema": "../node_modules/wrangler/config-schema.json",
+  "name": "photomind-demo-seed",
+  "main": "seed.js",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "ai": { "binding": "AI" },
+  "kv_namespaces": [{ "binding": "DEMO_PHOTOS", "id": "54ed96cce8f840158bd4d10f85bdf9ef" }],
+  "vectorize": [{ "binding": "DEMO_VECTORS", "index_name": "photomind-demo-vectors" }]
+}

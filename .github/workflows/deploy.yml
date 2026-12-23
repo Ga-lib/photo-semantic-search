@@ -25,10 +25,12 @@ jobs:
           cache: npm
       - run: npm ci --no-fund
       - run: npm test
-      - name: Create the vector index if it is missing
+      - name: Create the vector indexes if they are missing
         run: |
-          npx wrangler vectorize get photomind-vectors > /dev/null 2>&1 ||
-            npx wrangler vectorize create photomind-vectors --dimensions=768 --metric=cosine
+          for index in photomind-vectors photomind-demo-vectors; do
+            npx wrangler vectorize get "$index" > /dev/null 2>&1 ||
+              npx wrangler vectorize create "$index" --dimensions=768 --metric=cosine
+          done
       - run: npx wrangler deploy
       - name: Update the app password
         env:

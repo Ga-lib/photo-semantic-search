@@ -13,11 +13,12 @@
   <main id="gate" class="gate">
     <h1><img src="/icon.svg" alt="" width="40" height="40"> PhotoMind</h1>
     <p>Describe a photo in your own words and find it. No tags, no file names.</p>
+    <button type="button" id="try-demo">Try the demo</button>
     <form id="signin">
-      <label for="password">App password</label>
+      <label for="password">Or open the private library with the app password</label>
       <div class="row">
         <input id="password" type="password" autocomplete="current-password" required>
-        <button type="submit">Open library</button>
+        <button type="submit" class="quiet">Open library</button>
       </div>
       <p id="gate-status" class="status" role="status"></p>
     </form>
@@ -38,6 +39,13 @@
       </div>
     </header>
     <main>
+      <div class="demo" id="demo-bar" hidden>
+        <p>This is a demo with 24 sample photos. Try:</p>
+        <button type="button" class="quiet">a wild animal</button>
+        <button type="button" class="quiet">something to eat</button>
+        <button type="button" class="quiet">bad weather</button>
+        <button type="button" class="quiet">making music</button>
+      </div>
       <div class="caption">
         <h2 id="title">All photos</h2>
         <button type="button" class="link" id="show-all" hidden>Show all photos</button>

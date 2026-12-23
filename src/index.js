@@ -33,11 +33,14 @@ async function samePassword(supplied, expected) {
   return a.reduce((difference, byte, i) => difference | (byte ^ b[i]), 0) === 0;
 }
 
-async function authorize(request, env) {
-  if (env.LIMITER) {
-    const key = request.headers.get("CF-Connecting-IP") || "unknown";
-    if (!(await env.LIMITER.limit({ key })).success) throw new ApiError(429, "Too many requests. Wait a minute.");
+async function limitRequests(request, env) {
+  const key = request.headers.get("CF-Connecting-IP") || "unknown";
+  if (env.LIMITER && !(await env.LIMITER.limit({ key })).success) {
+    throw new ApiError(429, "Too many requests. Wait a minute.");
   }
+}
+
+async function authorize(request, env) {
   const expected = env.APP_PASSWORD || "";
   if (!expected) throw new ApiError(503, "APP_PASSWORD is not configured on the server.");
   if (expected.length < MIN_PASSWORD_LENGTH) {
@@ -179,6 +182,23 @@ async function deletePhoto(env, id) {
   return json({ deleted: id });
 }
 
+/** The demo needs no password. It only gets its own storage, so it cannot reach the private photos. */
+async function routeDemo(request, env, path) {
+  if (!env.DEMO_PHOTOS || !env.DEMO_VECTORS) throw new ApiError(404, "The demo is not available.");
+  const demo = { AI: env.AI, PHOTOS: env.DEMO_PHOTOS, VECTORS: env.DEMO_VECTORS };
+  if (path === "/photos" && request.method === "GET") return listPhotos(new URL(request.url), demo);
+  if (path === "/search" && request.method === "POST") {
+    // All visitors share this limit, because every search uses the free AI allowance.
+    if (env.DEMO_LIMITER && !(await env.DEMO_LIMITER.limit({ key: "search" })).success) {
+      throw new ApiError(429, "The demo is busy. Try again in a minute.");
+    }
+    return searchPhotos(request, demo);
+  }
+  const [, id, size] = path.match(/^\/photos\/([^/]+)\/(photo|thumb)$/) || [];
+  if (id && PHOTO_ID.test(id) && request.method === "GET") return sendImage(demo, `${size}/${id}`);
+  throw new ApiError(404, "Not found.");
+}
+
 async function route(request, env) {
   const url = new URL(request.url);
   const { method } = request;
@@ -188,6 +208,8 @@ async function route(request, env) {
       status: "ok", service: "photomind", configured: (env.APP_PASSWORD || "").length >= MIN_PASSWORD_LENGTH,
     });
   }
+  await limitRequests(request, env);
+  if (path.startsWith("/api/demo/")) return routeDemo(request, env, path.slice("/api/demo".length));
   await authorize(request, env);
   if (path === "/api/photos" && method === "GET") return listPhotos(url, env);
   if (path === "/api/photos" && method === "POST") return uploadPhoto(request, env);

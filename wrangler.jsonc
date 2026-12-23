@@ -10,7 +10,16 @@
   "ai": { "binding": "AI" },
   // KV is part of the free Workers plan. R2 would need a payment method.
   // These IDs belong to the original account. Replace the ID when you deploy to another one.
-  "kv_namespaces": [{ "binding": "PHOTOS", "id": "5937bcd57693408db89d9f461d937974" }],
-  "vectorize": [{ "binding": "VECTORS", "index_name": "photomind-vectors" }],
-  "ratelimits": [{ "name": "LIMITER", "namespace_id": "4101", "simple": { "limit": 300, "period": 60 } }]
+  "kv_namespaces": [
+    { "binding": "PHOTOS", "id": "5937bcd57693408db89d9f461d937974" },
+    { "binding": "DEMO_PHOTOS", "id": "54ed96cce8f840158bd4d10f85bdf9ef" }
+  ],
+  "vectorize": [
+    { "binding": "VECTORS", "index_name": "photomind-vectors" },
+    { "binding": "DEMO_VECTORS", "index_name": "photomind-demo-vectors" }
+  ],
+  "ratelimits": [
+    { "name": "LIMITER", "namespace_id": "4101", "simple": { "limit": 300, "period": 60 } },
+    { "name": "DEMO_LIMITER", "namespace_id": "4102", "simple": { "limit": 60, "period": 60 } }
+  ]
 }
