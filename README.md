@@ -84,3 +84,7 @@ Workers AI and Vectorize have no local version, so `npm run dev` needs a Cloudfl
 - A new photo can take about a minute to show up in search, and after a page reload in the grid.
 - Search always returns the closest photos, even when nothing really matches.
 - HEIC photos work only in browsers that can open them, such as Safari.
+
+## License
+
+[MIT](LICENSE)
